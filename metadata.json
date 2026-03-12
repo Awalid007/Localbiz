@@ -1,0 +1,5 @@
+{
+  "name": "LocalBiz Prospector",
+  "description": "Find and export local business leads using AI and Google Maps grounding.",
+  "requestFramePermissions": ["geolocation"]
+}
