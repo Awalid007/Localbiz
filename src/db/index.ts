@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { Pool } from 'pg';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -6,18 +5,7 @@ dotenv.config();
 const usePostgres = !!process.env.DATABASE_URL;
 
 let pool: Pool | null = null;
-let sqliteDb: Database.Database | null = null;
-
-if (usePostgres) {
-  console.log('Using PostgreSQL database (Supabase/Vercel)');
-  pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: { rejectUnauthorized: false }
-  });
-} else {
-  console.log('Using local SQLite database');
-  sqliteDb = new Database('localbiz.db');
-}
+let sqliteDb: any = null;
 
 // Convert SQLite ? parameters to Postgres $1, $2, etc.
 function convertQuery(sql: string) {
@@ -27,6 +15,23 @@ function convertQuery(sql: string) {
 }
 
 export async function initDB() {
+  if (usePostgres) {
+    if (!pool) {
+      console.log('Using PostgreSQL database (Supabase/Vercel)');
+      pool = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        ssl: { rejectUnauthorized: false }
+      });
+    }
+  } else {
+    if (!sqliteDb) {
+      console.log('Using local SQLite database');
+      const moduleName = 'better-sqlite3';
+      const Database = (await import(/* @vite-ignore */ moduleName)).default;
+      sqliteDb = new Database('localbiz.db');
+    }
+  }
+
   if (usePostgres && pool) {
     // Initialize Postgres tables
     await pool.query(`
