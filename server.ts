@@ -1,5 +1,4 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import { fileURLToPath } from "url";
 import cookieParser from "cookie-parser";
@@ -12,12 +11,23 @@ import { sendAccessRequestNotification, sendInvitationEmail } from "./src/servic
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Initialize Database
-await initDB();
-
 const app = express();
 const PORT = 3000;
 const JWT_SECRET = process.env.JWT_SECRET || "localbiz-secret-key-123";
+
+// Initialize Database lazily for serverless compatibility
+let dbInitialized = false;
+app.use(async (req, res, next) => {
+  if (!dbInitialized) {
+    try {
+      await initDB();
+      dbInitialized = true;
+    } catch (err) {
+      console.error("Failed to initialize database:", err);
+    }
+  }
+  next();
+});
 
 app.use(express.json());
 app.use(cookieParser());
@@ -250,6 +260,7 @@ app.post("/api/admin/setup", async (req, res) => {
 
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
@@ -262,9 +273,15 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+  if (!process.env.VERCEL) {
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  }
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;
