@@ -6,14 +6,14 @@ import cookieParser from "cookie-parser";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
-import db, { initDB } from "./src/db/schema";
+import { db, initDB } from "./src/db/index";
 import { sendAccessRequestNotification, sendInvitationEmail } from "./src/services/emailService";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Initialize Database
-initDB();
+await initDB();
 
 const app = express();
 const PORT = 3000;
@@ -44,10 +44,10 @@ const isAdmin = (req: any, res: any, next: any) => {
 
 // --- Auth Routes ---
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const { password } = req.body;
   const email = req.body.email?.toLowerCase();
-  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as any;
+  const user = await db.get("SELECT * FROM users WHERE email = ?", email) as any;
 
   if (!user || !bcrypt.compareSync(password, user.password)) {
     return res.status(401).json({ error: "Invalid credentials" });
@@ -58,19 +58,19 @@ app.post("/api/auth/login", (req, res) => {
   res.json({ id: user.id, email: user.email, role: user.role });
 });
 
-app.post("/api/auth/register", (req, res) => {
+app.post("/api/auth/register", async (req, res) => {
   const { password, invitationToken } = req.body;
   const email = req.body.email?.toLowerCase();
 
   // Check invitation
-  const invitation = db.prepare("SELECT * FROM invitations WHERE token = ? AND used = 0").get(invitationToken) as any;
+  const invitation = await db.get("SELECT * FROM invitations WHERE token = ? AND used = 0", invitationToken) as any;
   if (!invitation) return res.status(400).json({ error: "Invalid or used invitation token" });
 
   try {
     const id = crypto.randomUUID();
     const hashedPassword = bcrypt.hashSync(password, 10);
-    db.prepare("INSERT INTO users (id, email, password) VALUES (?, ?, ?)").run(id, email, hashedPassword);
-    db.prepare("UPDATE invitations SET used = 1 WHERE id = ?").run(invitation.id);
+    await db.run("INSERT INTO users (id, email, password) VALUES (?, ?, ?)", id, email, hashedPassword);
+    await db.run("UPDATE invitations SET used = 1 WHERE id = ?", invitation.id);
 
     const token = jwt.sign({ id, email, role: "user" }, JWT_SECRET, { expiresIn: "7d" });
     res.cookie("token", token, { httpOnly: true, secure: true, sameSite: "none", maxAge: 7 * 24 * 60 * 60 * 1000 });
@@ -80,23 +80,23 @@ app.post("/api/auth/register", (req, res) => {
   }
 });
 
-app.get("/api/auth/me", authenticate, (req: any, res) => {
+app.get("/api/auth/me", authenticate, async (req: any, res) => {
   res.json(req.user);
 });
 
-app.post("/api/auth/logout", (req, res) => {
+app.post("/api/auth/logout", async (req, res) => {
   res.clearCookie("token");
   res.json({ success: true });
 });
 
 // --- Admin Routes ---
 
-app.post("/api/admin/invite", authenticate, isAdmin, (req, res) => {
+app.post("/api/admin/invite", authenticate, isAdmin, async (req, res) => {
   const { email } = req.body;
   const token = crypto.randomBytes(16).toString("hex");
   const id = crypto.randomUUID();
   try {
-    db.prepare("INSERT INTO invitations (id, token, email) VALUES (?, ?, ?)").run(id, token, email);
+    await db.run("INSERT INTO invitations (id, token, email) VALUES (?, ?, ?)", id, token, email);
     
     // Send invitation email asynchronously
     sendInvitationEmail(email, token).catch(console.error);
@@ -107,18 +107,18 @@ app.post("/api/admin/invite", authenticate, isAdmin, (req, res) => {
   }
 });
 
-app.get("/api/admin/invitations", authenticate, isAdmin, (req, res) => {
-  const invitations = db.prepare("SELECT * FROM invitations ORDER BY created_at DESC").all();
+app.get("/api/admin/invitations", authenticate, isAdmin, async (req, res) => {
+  const invitations = await db.all("SELECT * FROM invitations ORDER BY created_at DESC", );
   res.json(invitations);
 });
 
 // --- Access Request Routes ---
 
-app.post("/api/requests", (req, res) => {
+app.post("/api/requests", async (req, res) => {
   const { email, name, businessName, message } = req.body;
   const id = crypto.randomUUID();
   try {
-    db.prepare("INSERT INTO access_requests (id, email, name, business_name, message) VALUES (?, ?, ?, ?, ?)").run(id, email, name, businessName, message);
+    await db.run("INSERT INTO access_requests (id, email, name, business_name, message) VALUES (?, ?, ?, ?, ?)", id, email, name, businessName, message);
     
     // Send email notification asynchronously
     sendAccessRequestNotification({ email, name, businessName, message }).catch(console.error);
@@ -129,31 +129,31 @@ app.post("/api/requests", (req, res) => {
   }
 });
 
-app.get("/api/admin/requests", authenticate, isAdmin, (req, res) => {
-  const requests = db.prepare("SELECT * FROM access_requests ORDER BY created_at DESC").all();
+app.get("/api/admin/requests", authenticate, isAdmin, async (req, res) => {
+  const requests = await db.all("SELECT * FROM access_requests ORDER BY created_at DESC", );
   res.json(requests);
 });
 
-app.delete("/api/admin/requests/all", authenticate, isAdmin, (req, res) => {
+app.delete("/api/admin/requests/all", authenticate, isAdmin, async (req, res) => {
   console.log("Admin deleting all access requests");
-  db.prepare("DELETE FROM access_requests").run();
+  await db.run("DELETE FROM access_requests", );
   res.json({ success: true });
 });
 
-app.delete("/api/admin/requests/:id", authenticate, isAdmin, (req, res) => {
+app.delete("/api/admin/requests/:id", authenticate, isAdmin, async (req, res) => {
   console.log(`Admin deleting access request: ${req.params.id}`);
-  db.prepare("DELETE FROM access_requests WHERE id = ?").run(req.params.id);
+  await db.run("DELETE FROM access_requests WHERE id = ?", req.params.id);
   res.json({ success: true });
 });
 
 // --- Secret Export Route ---
-app.get("/api/export/signups", (req, res) => {
+app.get("/api/export/signups", async (req, res) => {
   if (req.query.secret !== "export123") {
     return res.status(403).send("Unauthorized. Add ?secret=export123 to the URL.");
   }
 
-  const requests = db.prepare('SELECT * FROM access_requests ORDER BY created_at DESC').all();
-  const users = db.prepare('SELECT * FROM users ORDER BY created_at DESC').all();
+  const requests = await db.all('SELECT * FROM access_requests ORDER BY created_at DESC', );
+  const users = await db.all('SELECT * FROM users ORDER BY created_at DESC', );
 
   let csvContent = 'Type,Name,Email,Business Name,Message,Status,Date\n';
 
@@ -185,8 +185,8 @@ app.get("/api/export/signups", (req, res) => {
 
 // --- Leads Routes ---
 
-app.get("/api/leads", authenticate, (req: any, res) => {
-  const leads = db.prepare("SELECT * FROM leads WHERE user_id = ? ORDER BY saved_at DESC").all(req.user.id) as any[];
+app.get("/api/leads", authenticate, async (req: any, res) => {
+  const leads = await db.all("SELECT * FROM leads WHERE user_id = ? ORDER BY saved_at DESC", req.user.id) as any[];
   const formattedLeads = leads.map(l => ({
     ...l,
     healthScore: JSON.parse(l.health_score),
@@ -198,15 +198,15 @@ app.get("/api/leads", authenticate, (req: any, res) => {
   res.json(formattedLeads);
 });
 
-app.post("/api/leads", authenticate, (req: any, res) => {
+app.post("/api/leads", authenticate, async (req: any, res) => {
   const lead = req.body;
   const id = crypto.randomUUID();
-  db.prepare(`
+  await db.run(`
     INSERT INTO leads (
       id, user_id, name, phone, email, website, address, rating, reviews, 
       health_score, missing_features, is_paying_ads, social_media, competitor_gap, status, saved_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  `,
     id, req.user.id, lead.name, lead.phone, lead.email, lead.website, lead.address, lead.rating, lead.reviews,
     JSON.stringify(lead.healthScore), JSON.stringify(lead.missingFeatures), lead.isPayingAds ? 1 : 0,
     JSON.stringify(lead.socialMedia), JSON.stringify(lead.competitorGap), lead.status || "New", Date.now()
@@ -216,30 +216,30 @@ app.post("/api/leads", authenticate, (req: any, res) => {
 
 app.put("/api/leads/:id", authenticate, (req: any, res) => {
   const { status } = req.body;
-  db.prepare("UPDATE leads SET status = ? WHERE id = ? AND user_id = ?").run(status, req.params.id, req.user.id);
+  await db.run("UPDATE leads SET status = ? WHERE id = ? AND user_id = ?", status, req.params.id, req.user.id);
   res.json({ success: true });
 });
 
-app.delete("/api/leads/:id", authenticate, (req: any, res) => {
-  db.prepare("DELETE FROM leads WHERE id = ? AND user_id = ?").run(req.params.id, req.user.id);
+app.delete("/api/leads/:id", authenticate, async (req: any, res) => {
+  await db.run("DELETE FROM leads WHERE id = ? AND user_id = ?", req.params.id, req.user.id);
   res.json({ success: true });
 });
 
 // --- Admin Setup (One-time) ---
 // If no users exist, the first one to register with a special token becomes admin
-app.post("/api/admin/setup", (req, res) => {
+app.post("/api/admin/setup", async (req, res) => {
   const { password, setupToken } = req.body;
   const email = req.body.email?.toLowerCase();
   const ADMIN_SETUP_TOKEN = process.env.ADMIN_PASSWORD || "admin-setup-123";
 
   if (setupToken !== ADMIN_SETUP_TOKEN) return res.status(403).json({ error: "Invalid setup token" });
 
-  const adminCount = db.prepare("SELECT COUNT(*) as count FROM users WHERE role = 'admin'").get() as any;
+  const adminCount = await db.get("SELECT COUNT(*) as count FROM users WHERE role = 'admin'", ) as any;
   if (adminCount.count > 0) return res.status(400).json({ error: "Admin already exists" });
 
   const id = crypto.randomUUID();
   const hashedPassword = bcrypt.hashSync(password, 10);
-  db.prepare("INSERT INTO users (id, email, password, role) VALUES (?, ?, ?, ?)").run(id, email, hashedPassword, "admin");
+  await db.run("INSERT INTO users (id, email, password, role) VALUES (?, ?, ?, ?)", id, email, hashedPassword, "admin");
 
   const token = jwt.sign({ id, email, role: "admin" }, JWT_SECRET, { expiresIn: "7d" });
   res.cookie("token", token, { httpOnly: true, secure: true, sameSite: "none", maxAge: 7 * 24 * 60 * 60 * 1000 });
@@ -257,7 +257,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(path.join(__dirname, "dist")));
-    app.get("*", (req, res) => {
+    app.get("*", async (req, res) => {
       res.sendFile(path.join(__dirname, "dist", "index.html"));
     });
   }
