@@ -64,7 +64,11 @@ export default function App() {
       if (res.ok) {
         const data = await res.json();
         setUser(data);
-        setView('app');
+        if (data.role === 'admin') {
+          setView('admin');
+        } else {
+          setView('app');
+        }
         loadLeads();
       } else {
         setView('landing');

@@ -214,7 +214,7 @@ app.post("/api/leads", authenticate, async (req: any, res) => {
   res.json({ id, ...lead });
 });
 
-app.put("/api/leads/:id", authenticate, (req: any, res) => {
+app.put("/api/leads/:id", authenticate, async (req: any, res) => {
   const { status } = req.body;
   await db.run("UPDATE leads SET status = ? WHERE id = ? AND user_id = ?", status, req.params.id, req.user.id);
   res.json({ success: true });
