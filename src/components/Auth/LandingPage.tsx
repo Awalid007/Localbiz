@@ -25,15 +25,20 @@ export default function LandingPage({ onSwitchToLogin }: LandingPageProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, name, businessName, message })
+      const { collection, addDoc } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      
+      await addDoc(collection(db, 'access_requests'), {
+        email,
+        name,
+        business_name: businessName,
+        message,
+        createdAt: new Date().toISOString()
       });
-      if (!res.ok) throw new Error('Failed to submit request');
+      
       setSubmitted(true);
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || 'Failed to submit request');
     } finally {
       setLoading(false);
     }

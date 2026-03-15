@@ -1,29 +1,25 @@
 import React, { useState } from 'react';
-import { Mail, Lock, Loader2, LogIn, ArrowRight } from 'lucide-react';
+import { Mail, Lock, Loader2, LogIn, ArrowRight, Shield } from 'lucide-react';
 import { motion } from 'motion/react';
+import { signInWithPopup } from 'firebase/auth';
+import { auth, googleProvider } from '../../firebase';
 
 interface LoginProps {
-  onLogin: (email: string, password: string) => Promise<void>;
-  onSwitchToRegister: () => void;
   onSwitchToLanding: () => void;
-  onSwitchToSetup: () => void;
 }
 
-export default function Login({ onLogin, onSwitchToRegister, onSwitchToLanding, onSwitchToSetup }: LoginProps) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+export default function Login({ onSwitchToLanding }: LoginProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setLoading(true);
     setError(null);
     try {
-      await onLogin(email, password);
+      await signInWithPopup(auth, googleProvider);
+      // App.tsx's onAuthStateChanged will handle the rest
     } catch (err: any) {
-      setError(err.message || "Login failed. Please check your credentials.");
-    } finally {
+      setError(err.message || "Google Sign-In failed.");
       setLoading(false);
     }
   };
@@ -35,68 +31,35 @@ export default function Login({ onLogin, onSwitchToRegister, onSwitchToLanding, 
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden"
       >
-        <div className="p-8 bg-indigo-600 text-white text-center">
-          <h2 className="text-3xl font-bold mb-2">Welcome Back</h2>
+        <div className="p-8 text-white text-center relative transition-colors duration-300 bg-indigo-600">
+          <h2 className="text-3xl font-bold mb-2 mt-4">Welcome Back</h2>
           <p className="text-indigo-100">Sign in to access your leads</p>
         </div>
         
-        <form onSubmit={handleSubmit} className="p-8 space-y-6">
+        <div className="p-8 space-y-6">
           {error && (
             <div className="bg-red-50 border border-red-100 text-red-600 p-4 rounded-xl text-sm font-medium">
               {error}
             </div>
           )}
           
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Email Address</label>
-            <div className="relative">
-              <Mail className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                placeholder="you@example.com"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Password</label>
-            <div className="relative">
-              <Lock className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                placeholder="••••••••"
-              />
-            </div>
-          </div>
-
           <button
-            type="submit"
+            onClick={handleGoogleSignIn}
             disabled={loading}
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-xl shadow-lg shadow-indigo-100 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold py-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-3 disabled:opacity-50"
           >
-            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <LogIn className="w-5 h-5" />}
-            {loading ? "Signing in..." : "Sign In"}
+            {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
+              <svg className="w-5 h-5" viewBox="0 0 24 24">
+                <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+                <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+                <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+                <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+              </svg>
+            )}
+            {loading ? "Signing in..." : "Sign in with Google"}
           </button>
 
           <div className="pt-4 text-center space-y-4">
-            <p className="text-sm text-slate-500">
-              Have an invitation token?{" "}
-              <button 
-                type="button"
-                onClick={onSwitchToRegister}
-                className="text-indigo-600 font-bold hover:underline"
-              >
-                Create Account
-              </button>
-            </p>
             <button 
               type="button"
               onClick={onSwitchToLanding}
@@ -104,15 +67,8 @@ export default function Login({ onLogin, onSwitchToRegister, onSwitchToLanding, 
             >
               Need access? Request an invite <ArrowRight className="w-3 h-3" />
             </button>
-            <button 
-              type="button"
-              onClick={onSwitchToSetup}
-              className="text-[10px] text-slate-300 hover:text-indigo-400 block mx-auto pt-4"
-            >
-              Admin Setup
-            </button>
           </div>
-        </form>
+        </div>
       </motion.div>
     </div>
   );

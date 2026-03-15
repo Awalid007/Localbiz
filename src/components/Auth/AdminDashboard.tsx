@@ -10,7 +10,7 @@ interface AccessRequest {
   name: string;
   business_name: string;
   message: string;
-  created_at: number;
+  createdAt: string;
 }
 
 interface AdminDashboardProps {
@@ -52,11 +52,16 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
   const loadRequests = async () => {
     setFetchingRequests(true);
     try {
-      const res = await fetch('/api/admin/requests');
-      if (res.ok) {
-        const data = await res.json();
-        setRequests(data);
-      }
+      const { collection, getDocs, query, orderBy } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      
+      const q = query(collection(db, 'access_requests'), orderBy('createdAt', 'desc'));
+      const snapshot = await getDocs(q);
+      
+      setRequests(snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })) as AccessRequest[]);
     } catch (err) {
       console.error("Failed to fetch requests", err);
     } finally {
@@ -73,12 +78,11 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
 
     setDeletingId(id);
     try {
-      const res = await fetch(`/api/admin/requests/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setRequests(prev => prev.filter(r => r.id !== id));
-      } else {
-        throw new Error("Failed to delete");
-      }
+      const { doc, deleteDoc } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      
+      await deleteDoc(doc(db, 'access_requests', id));
+      setRequests(prev => prev.filter(r => r.id !== id));
     } catch (err) {
       console.error("Failed to delete request", err);
       setError("Failed to delete request. Please try again.");
@@ -98,13 +102,13 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
     
     setDeletingAll(true);
     try {
-      const res = await fetch('/api/admin/requests/all', { method: 'DELETE' });
-      if (res.ok) {
-        setRequests([]);
-        setShowConfirmClearAll(false);
-      } else {
-        throw new Error("Failed to delete all");
-      }
+      const { doc, deleteDoc } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      
+      await Promise.all(requests.map(r => deleteDoc(doc(db, 'access_requests', r.id))));
+      
+      setRequests([]);
+      setShowConfirmClearAll(false);
     } catch (err) {
       console.error("Failed to delete all requests", err);
       setError("Failed to delete all requests. Please try again.");
@@ -307,7 +311,7 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
                   </div>
                   <div className="flex items-center gap-2 text-sm text-slate-600">
                     <Clock className="w-4 h-4 text-slate-400" />
-                    <span>{new Date(req.created_at * 1000).toLocaleString()}</span>
+                    <span>{new Date(req.createdAt).toLocaleString()}</span>
                   </div>
                 </div>
 
@@ -347,7 +351,7 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
                   <div>
                     <h3 className="font-bold text-slate-900">{inv.email}</h3>
                     <p className="text-xs text-slate-500 flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> {new Date(inv.created_at * 1000).toLocaleDateString()}
+                      <Clock className="w-3 h-3" /> {new Date(inv.createdAt).toLocaleDateString()}
                     </p>
                   </div>
                 </div>

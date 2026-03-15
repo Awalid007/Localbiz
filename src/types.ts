@@ -43,8 +43,10 @@ export interface SavedLead extends BusinessLead {
 
 export interface User {
   id: string;
+  uid: string;
   email: string;
   role: 'admin' | 'user';
+  createdAt?: string;
 }
 
 export interface Invitation {
@@ -52,5 +54,5 @@ export interface Invitation {
   token: string;
   email: string;
   used: boolean;
-  created_at: number;
+  createdAt: string;
 }

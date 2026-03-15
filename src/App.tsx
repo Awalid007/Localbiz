@@ -10,20 +10,25 @@ import * as XLSX from 'xlsx';
 import { searchLocalBusinesses, generatePitch, generateWebsitePrompt } from './services/geminiService';
 import { BusinessLead, SavedLead, LeadStatus, User, Invitation } from './types';
 import { cn } from './lib/utils';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
+import { doc, getDoc, setDoc, collection, onSnapshot, query, where, addDoc, deleteDoc, updateDoc } from 'firebase/firestore';
+import { auth, db } from './firebase';
 
 // Auth Components
 import Login from './components/Auth/Login';
-import Register from './components/Auth/Register';
 import AdminDashboard from './components/Auth/AdminDashboard';
 import LandingPage from './components/Auth/LandingPage';
-import AdminSetup from './components/Auth/AdminSetup';
+
+// AI Components
+import AIChatbot from './components/AIChatbot';
+import ImageStudio from './components/ImageStudio';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [view, setView] = useState<'landing' | 'login' | 'register' | 'app' | 'admin' | 'setup'>('landing');
+  const [view, setView] = useState<'landing' | 'login' | 'app' | 'admin'>('landing');
   const [authLoading, setAuthLoading] = useState(true);
 
-  const [activeTab, setActiveTab] = useState<'search' | 'crm'>('search');
+  const [activeTab, setActiveTab] = useState<'search' | 'crm' | 'chat' | 'images'>('search');
   const [businessType, setBusinessType] = useState('Dentists');
   const [location, setLocation] = useState('');
   const [count, setCount] = useState(5);
@@ -44,7 +49,42 @@ export default function App() {
   const [websitePromptLoading, setWebsitePromptLoading] = useState(false);
 
   useEffect(() => {
-    checkAuth();
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        // Check if user exists in Firestore
+        const userDocRef = doc(db, 'users', firebaseUser.uid);
+        const userDocSnap = await getDoc(userDocRef);
+        
+        let userData: User;
+        if (userDocSnap.exists()) {
+          userData = userDocSnap.data() as User;
+        } else {
+          // Create new user document
+          // Make the first user an admin if it's the specific email
+          const role = (firebaseUser.email === 'walizadam301@gmail.com' && firebaseUser.emailVerified) ? 'admin' : 'user';
+          userData = {
+            id: firebaseUser.uid,
+            uid: firebaseUser.uid,
+            email: firebaseUser.email || '',
+            role: role,
+            createdAt: new Date().toISOString()
+          };
+          await setDoc(userDocRef, userData);
+        }
+        
+        setUser(userData);
+        if (userData.role === 'admin') {
+          setView('admin');
+        } else {
+          setView('app');
+        }
+      } else {
+        setUser(null);
+        setView('landing');
+      }
+      setAuthLoading(false);
+    });
+
     if ("geolocation" in navigator) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
@@ -56,117 +96,59 @@ export default function App() {
         (err) => console.log("Geolocation error:", err)
       );
     }
+
+    return () => unsubscribe();
   }, []);
 
-  const checkAuth = async () => {
-    try {
-      const res = await fetch('/api/auth/me');
-      if (res.ok) {
-        const data = await res.json();
-        setUser(data);
-        if (data.role === 'admin') {
-          setView('admin');
-        } else {
-          setView('app');
-        }
-        loadLeads();
-      } else {
-        setView('landing');
-      }
-    } catch (err) {
-      setView('landing');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (!user) return;
 
-  const loadLeads = async () => {
-    try {
-      const res = await fetch('/api/leads');
-      if (res.ok) {
-        const data = await res.json();
-        setSavedLeads(data);
-      }
-    } catch (err) {
-      console.error("Failed to load leads", err);
-    }
-  };
-
-  const handleLogin = async (email: string, password: string) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+    const q = query(collection(db, 'leads'), where('userId', '==', user.uid));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const loadedLeads: SavedLead[] = [];
+      snapshot.forEach((doc) => {
+        loadedLeads.push({ id: doc.id, ...doc.data() } as SavedLead);
+      });
+      setSavedLeads(loadedLeads);
+    }, (error) => {
+      console.error("Error fetching leads:", error);
     });
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || "Login failed");
-    }
-    const data = await res.json();
-    setUser(data);
-    if (data.role === 'admin') {
-      setView('admin');
-    } else {
-      setView('app');
-    }
-    loadLeads();
-  };
 
-  const handleRegister = async (email: string, password: string, invitationToken: string) => {
-    const res = await fetch('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, invitationToken })
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || "Registration failed");
-    }
-    const data = await res.json();
-    setUser(data);
-    setView('app');
-    loadLeads();
-  };
+    return () => unsubscribe();
+  }, [user]);
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    setUser(null);
-    setView('landing');
-  };
-
-  const handleAdminSetup = async (email: string, password: string, setupToken: string) => {
-    const res = await fetch('/api/admin/setup', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password, setupToken })
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || "Setup failed");
-    }
-    const data = await res.json();
-    setUser(data);
-    setView('admin');
-    loadLeads();
+    await signOut(auth);
   };
 
   const handleInvite = async (email: string) => {
-    const res = await fetch('/api/admin/invite', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+    const { collection, addDoc } = await import('firebase/firestore');
+    const { db } = await import('./firebase');
+    
+    // Generate a simple token
+    const token = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+    
+    await addDoc(collection(db, 'invitations'), {
+      email,
+      token,
+      used: false,
+      createdAt: new Date().toISOString()
     });
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.error || "Invite failed");
-    }
-    return await res.json();
+    
+    return { token };
   };
 
-  const handleFetchInvitations = async () => {
-    const res = await fetch('/api/admin/invitations');
-    if (!res.ok) throw new Error("Failed to fetch invitations");
-    return await res.json();
+  const handleFetchInvitations = async (): Promise<Invitation[]> => {
+    const { collection, getDocs, query, orderBy } = await import('firebase/firestore');
+    const { db } = await import('./firebase');
+    
+    const q = query(collection(db, 'invitations'), orderBy('createdAt', 'desc'));
+    const snapshot = await getDocs(q);
+    
+    return snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    })) as Invitation[];
   };
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -194,19 +176,25 @@ export default function App() {
   };
 
   const saveLead = async (lead: BusinessLead) => {
+    if (!user) return;
     const isAlreadySaved = savedLeads.some(l => l.name === lead.name && l.address === lead.address);
     if (isAlreadySaved) return;
 
     try {
-      const res = await fetch('/api/leads', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(lead)
-      });
-      if (res.ok) {
-        const newLead = await res.json();
-        setSavedLeads([newLead, ...savedLeads]);
-      }
+      const newLead = {
+        userId: user.uid,
+        name: lead.name,
+        address: lead.address,
+        rating: lead.rating || null,
+        reviews: lead.reviews || null,
+        phone: lead.phone || null,
+        website: lead.website || null,
+        isPayingAds: lead.isPayingAds || false,
+        healthScore: lead.healthScore ? JSON.stringify(lead.healthScore) : null,
+        status: 'New',
+        createdAt: new Date().toISOString()
+      };
+      await addDoc(collection(db, 'leads'), newLead);
     } catch (err) {
       console.error("Failed to save lead", err);
     }
@@ -214,10 +202,7 @@ export default function App() {
 
   const deleteLead = async (id: string) => {
     try {
-      const res = await fetch(`/api/leads/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setSavedLeads(savedLeads.filter(l => l.id !== id));
-      }
+      await deleteDoc(doc(db, 'leads', id));
     } catch (err) {
       console.error("Failed to delete lead", err);
     }
@@ -225,14 +210,7 @@ export default function App() {
 
   const updateLeadStatus = async (id: string, status: LeadStatus) => {
     try {
-      const res = await fetch(`/api/leads/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status })
-      });
-      if (res.ok) {
-        setSavedLeads(savedLeads.map(l => l.id === id ? { ...l, status } : l));
-      }
+      await updateDoc(doc(db, 'leads', id), { status });
     } catch (err) {
       console.error("Failed to update lead status", err);
     }
@@ -285,9 +263,7 @@ export default function App() {
   }
 
   if (view === 'landing') return <LandingPage onSwitchToLogin={() => setView('login')} />;
-  if (view === 'login') return <Login onLogin={handleLogin} onSwitchToRegister={() => setView('register')} onSwitchToLanding={() => setView('landing')} onSwitchToSetup={() => setView('setup')} />;
-  if (view === 'register') return <Register onRegister={handleRegister} onSwitchToLogin={() => setView('login')} />;
-  if (view === 'setup') return <AdminSetup onSetup={handleAdminSetup} onSwitchToLogin={() => setView('login')} />;
+  if (view === 'login') return <Login onSwitchToLanding={() => setView('landing')} />;
 
   return (
     <div className="min-h-screen bg-slate-50 pb-20">
@@ -324,6 +300,24 @@ export default function App() {
                   {savedLeads.length}
                 </span>
               )}
+            </button>
+            <button
+              onClick={() => { setView('app'); setActiveTab('chat'); }}
+              className={cn(
+                "px-4 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-2",
+                (view === 'app' && activeTab === 'chat') ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+              )}
+            >
+              AI Assistant
+            </button>
+            <button
+              onClick={() => { setView('app'); setActiveTab('images'); }}
+              className={cn(
+                "px-4 py-1.5 rounded-lg text-sm font-medium transition-all flex items-center gap-2",
+                (view === 'app' && activeTab === 'images') ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-700"
+              )}
+            >
+              Image Studio
             </button>
             {user?.role === 'admin' && (
               <button
@@ -526,6 +520,24 @@ export default function App() {
                   )}
                 </AnimatePresence>
               </div>
+            </motion.div>
+          ) : activeTab === 'chat' ? (
+            <motion.div
+              key="chat"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 20 }}
+            >
+              <AIChatbot />
+            </motion.div>
+          ) : activeTab === 'images' ? (
+            <motion.div
+              key="images"
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 20 }}
+            >
+              <ImageStudio />
             </motion.div>
           ) : (
             <motion.div

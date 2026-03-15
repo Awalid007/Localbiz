@@ -1,0 +1,213 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId
+    // Fields:
+    //   - uid: string (required)
+    //   - email: string (required)
+    //   - role: string (required) - 'admin' or 'user'
+    //   - createdAt: string (required)
+    //
+    // Collection: leads
+    // Document ID: auto-generated
+    // Fields:
+    //   - userId: string (required)
+    //   - name: string (required)
+    //   - address: string (required)
+    //   - rating: number (optional)
+    //   - reviews: number (optional)
+    //   - phone: string (optional)
+    //   - website: string (optional)
+    //   - isPayingAds: boolean (optional)
+    //   - healthScore: string (optional)
+    //   - status: string (required) - 'New', 'Contacted', 'Meeting Set', 'Closed'
+    //   - createdAt: string (required)
+    //
+    // Collection: chats
+    // Document ID: auto-generated
+    // Fields:
+    //   - userId: string (required)
+    //   - messages: string (required)
+    //   - createdAt: string (required)
+    //
+    // Collection: images
+    // Document ID: auto-generated
+    // Fields:
+    //   - userId: string (required)
+    //   - imageUrl: string (required)
+    //   - prompt: string (required)
+    //   - createdAt: string (required)
+    //
+    // Collection: invitations
+    // Document ID: auto-generated
+    // Fields:
+    //   - email: string (required)
+    //   - token: string (required)
+    //   - used: boolean (required)
+    //   - createdAt: string (required)
+    //
+    // Collection: access_requests
+    // Document ID: auto-generated
+    // Fields:
+    //   - name: string (required)
+    //   - email: string (required)
+    //   - business_name: string (required)
+    //   - message: string (optional)
+    //   - createdAt: string (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.userId;
+    }
+
+    function uidUnchanged() {
+      return !('userId' in request.resource.data) || request.resource.data.userId == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('userId' in request.resource.data) || request.resource.data.userId == resource.data.userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "walizadam301@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() > 0 && data.uid.size() < 100 &&
+             data.email is string && isValidEmail(data.email) &&
+             data.role in ['admin', 'user'] &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidLead(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 200 &&
+             data.address is string && data.address.size() > 0 && data.address.size() < 500 &&
+             data.status in ['New', 'Contacted', 'Meeting Set', 'Closed'] &&
+             isValidDateString(data.createdAt) &&
+             (!('rating' in data) || data.rating is number) &&
+             (!('reviews' in data) || data.reviews is number) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() < 50)) &&
+             (!('website' in data) || (data.website is string && data.website.size() < 500)) &&
+             (!('isPayingAds' in data) || data.isPayingAds is bool) &&
+             (!('healthScore' in data) || (data.healthScore is string && data.healthScore.size() < 5000));
+    }
+
+    function isValidChat(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() < 100 &&
+             data.messages is string && data.messages.size() < 1000000 &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidImage(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() < 100 &&
+             data.imageUrl is string && data.imageUrl.size() < 10000000 &&
+             data.prompt is string && data.prompt.size() > 0 && data.prompt.size() < 5000 &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidInvitation(data) {
+      return data.email is string && isValidEmail(data.email) &&
+             data.token is string && data.token.size() > 0 && data.token.size() < 100 &&
+             data.used is bool &&
+             isValidDateString(data.createdAt);
+    }
+
+    function isValidAccessRequest(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.email is string && isValidEmail(data.email) &&
+             data.business_name is string && data.business_name.size() > 0 && data.business_name.size() < 200 &&
+             isValidDateString(data.createdAt) &&
+             (!('message' in data) || (data.message is string && data.message.size() < 5000));
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isOwner(userId) && hasRequiredFields(['uid', 'email', 'role', 'createdAt']) && isValidUser(request.resource.data) && ((request.resource.data.role == 'user') || isAdmin());
+      allow update: if isAuthenticated() && isOwner(userId) && isValidUser(request.resource.data) && ((request.resource.data.role == resource.data.role) || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    match /leads/{leadId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() && uidUnchanged() && hasRequiredFields(['userId', 'name', 'address', 'status', 'createdAt']) && isValidLead(request.resource.data);
+      allow update: if isAuthenticated() && isDocOwner() && uidNotModified() && isValidLead(request.resource.data);
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    match /chats/{chatId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() && uidUnchanged() && hasRequiredFields(['userId', 'messages', 'createdAt']) && isValidChat(request.resource.data);
+      allow update: if isAuthenticated() && isDocOwner() && uidNotModified() && isValidChat(request.resource.data);
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    match /images/{imageId} {
+      allow read: if isDocOwner() || isAdmin();
+      allow create: if isAuthenticated() && uidUnchanged() && hasRequiredFields(['userId', 'imageUrl', 'prompt', 'createdAt']) && isValidImage(request.resource.data);
+      allow update: if isAuthenticated() && isDocOwner() && uidNotModified() && isValidImage(request.resource.data);
+      allow delete: if isDocOwner() || isAdmin();
+    }
+
+    match /invitations/{invitationId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && hasRequiredFields(['email', 'token', 'used', 'createdAt']) && isValidInvitation(request.resource.data);
+      allow update: if isAdmin() && isValidInvitation(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /access_requests/{requestId} {
+      allow read: if isAdmin();
+      allow create: if hasRequiredFields(['name', 'email', 'business_name', 'createdAt']) && isValidAccessRequest(request.resource.data);
+      allow update: if isAdmin() && isValidAccessRequest(request.resource.data);
+      allow delete: if isAdmin();
+    }
+  }
+}

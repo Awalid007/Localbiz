@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A user of the application",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "The user's unique ID" },
+        "email": { "type": "string", "format": "email", "description": "The user's email address" },
+        "role": { "type": "string", "enum": ["admin", "user"], "description": "The user's role" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the user was created" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "Lead": {
+      "title": "Lead",
+      "description": "A saved business lead",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "The ID of the user who saved the lead" },
+        "name": { "type": "string", "description": "Business name" },
+        "address": { "type": "string", "description": "Business address" },
+        "rating": { "type": "number", "description": "Google Maps rating" },
+        "reviews": { "type": "number", "description": "Number of reviews" },
+        "phone": { "type": "string", "description": "Phone number" },
+        "website": { "type": "string", "description": "Website URL" },
+        "isPayingAds": { "type": "boolean", "description": "Whether the business is running ads" },
+        "healthScore": { "type": "string", "description": "JSON stringified health score" },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Meeting Set", "Closed"], "description": "Lead status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the lead was saved" }
+      },
+      "required": ["userId", "name", "address", "status", "createdAt"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "A chat session with the AI",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "The ID of the user" },
+        "messages": { "type": "string", "description": "JSON stringified array of messages" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the chat was created" }
+      },
+      "required": ["userId", "messages", "createdAt"]
+    },
+    "ImageGeneration": {
+      "title": "ImageGeneration",
+      "description": "A generated image",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "The ID of the user" },
+        "imageUrl": { "type": "string", "description": "The URL or base64 data of the generated image" },
+        "prompt": { "type": "string", "description": "The prompt used to generate the image" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the image was generated" }
+      },
+      "required": ["userId", "imageUrl", "prompt", "createdAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "An invitation to join the platform",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "description": "The invited email" },
+        "token": { "type": "string", "description": "The invitation token" },
+        "used": { "type": "boolean", "description": "Whether the invitation has been used" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the invitation was created" }
+      },
+      "required": ["email", "token", "used", "createdAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "A request for access to the platform",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "description": "The requester's name" },
+        "email": { "type": "string", "format": "email", "description": "The requester's email" },
+        "business_name": { "type": "string", "description": "The requester's business name" },
+        "message": { "type": "string", "description": "The requester's message" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "When the request was created" }
+      },
+      "required": ["name", "email", "business_name", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Users collection"
+    },
+    "/leads/{leadId}": {
+      "schema": { "$ref": "#/entities/Lead" },
+      "description": "Saved leads collection"
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/Chat" },
+      "description": "Chat sessions collection"
+    },
+    "/images/{imageId}": {
+      "schema": { "$ref": "#/entities/ImageGeneration" },
+      "description": "Generated images collection"
+    },
+    "/invitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Invitations collection"
+    },
+    "/access_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Access requests collection"
+    }
+  }
+}
