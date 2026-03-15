@@ -21,7 +21,6 @@ import LandingPage from './components/Auth/LandingPage';
 
 // AI Components
 import AIChatbot from './components/AIChatbot';
-import ImageStudio from './components/ImageStudio';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Shield, Mail, Key, Loader2, Plus, CheckCircle2, Copy, Clock, User, MessageSquare, Trash2, Building2 } from 'lucide-react';
+import { Shield, Mail, Key, Loader2, Plus, CheckCircle2, Copy, Clock, User, MessageSquare, Trash2, Building2, Users, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../../lib/utils';
-import { Invitation } from '../../types';
+import { Invitation, User as UserType } from '../../types';
 
 interface AccessRequest {
   id: string;
@@ -22,19 +22,23 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
   const [email, setEmail] = useState('');
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [requests, setRequests] = useState<AccessRequest[]>([]);
+  const [users, setUsers] = useState<UserType[]>([]);
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(true);
   const [fetchingRequests, setFetchingRequests] = useState(true);
+  const [fetchingUsers, setFetchingUsers] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deletingAll, setDeletingAll] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showConfirmClearAll, setShowConfirmClearAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newToken, setNewToken] = useState<string | null>(null);
+  const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
 
   useEffect(() => {
     loadInvitations();
     loadRequests();
+    loadUsers();
   }, []);
 
   const loadInvitations = async () => {
@@ -66,6 +70,44 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
       console.error("Failed to fetch requests", err);
     } finally {
       setFetchingRequests(false);
+    }
+  };
+
+  const loadUsers = async () => {
+    setFetchingUsers(true);
+    try {
+      const { collection, getDocs, query, orderBy } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      
+      const q = query(collection(db, 'users'), orderBy('createdAt', 'desc'));
+      const snapshot = await getDocs(q);
+      
+      setUsers(snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })) as UserType[]);
+    } catch (err) {
+      console.error("Failed to fetch users", err);
+    } finally {
+      setFetchingUsers(false);
+    }
+  };
+
+  const toggleUserRole = async (userId: string, currentRole: string) => {
+    setUpdatingUserId(userId);
+    try {
+      const { doc, updateDoc } = await import('firebase/firestore');
+      const { db } = await import('../../firebase');
+      
+      const newRole = currentRole === 'admin' ? 'user' : 'admin';
+      await updateDoc(doc(db, 'users', userId), { role: newRole });
+      
+      setUsers(prev => prev.map(u => u.id === userId ? { ...u, role: newRole } : u));
+    } catch (err) {
+      console.error("Failed to update user role", err);
+      setError("Failed to update user role. Please try again.");
+    } finally {
+      setUpdatingUserId(null);
     }
   };
 
@@ -369,6 +411,64 @@ export default function AdminDashboard({ onInvite, onFetchInvitations }: AdminDa
                       <Copy className="w-4 h-4" />
                     </button>
                   )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {/* Users List */}
+      <div className="space-y-6">
+        <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <Users className="w-5 h-5 text-indigo-600" /> User Management
+        </h2>
+
+        {fetchingUsers ? (
+          <div className="flex items-center justify-center py-12">
+            <Loader2 className="w-8 h-8 animate-spin text-slate-300" />
+          </div>
+        ) : users.length === 0 ? (
+          <div className="text-center py-12 text-slate-400 border-2 border-dashed border-slate-200 rounded-3xl">
+            No users found.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4">
+            {users.map((u) => (
+              <div key={u.id} className="bg-white p-6 rounded-2xl border border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white ${u.role === 'admin' ? 'bg-indigo-600' : 'bg-slate-400'}`}>
+                    {u.role === 'admin' ? <ShieldCheck className="w-5 h-5" /> : <User className="w-5 h-5" />}
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-slate-900">{u.email}</h3>
+                    <p className="text-xs text-slate-500 flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'Unknown'}
+                    </p>
+                  </div>
+                </div>
+                
+                <div className="flex items-center gap-3">
+                  <div className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${u.role === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600'}`}>
+                    {u.role}
+                  </div>
+                  <button
+                    onClick={() => toggleUserRole(u.id, u.role)}
+                    disabled={updatingUserId === u.id}
+                    className={cn(
+                      "px-3 py-1.5 text-xs font-bold rounded-lg transition-all disabled:opacity-50 flex items-center gap-1",
+                      u.role === 'admin' 
+                        ? "bg-red-50 text-red-600 hover:bg-red-100" 
+                        : "bg-indigo-50 text-indigo-600 hover:bg-indigo-100"
+                    )}
+                  >
+                    {updatingUserId === u.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : u.role === 'admin' ? (
+                      <>Revoke Admin</>
+                    ) : (
+                      <>Make Admin</>
+                    )}
+                  </button>
                 </div>
               </div>
             ))}
